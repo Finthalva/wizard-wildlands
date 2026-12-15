@@ -32,6 +32,7 @@ canvas#c2{width:120px;height:90px;border:1px solid #1f3342;border-radius:8px}
 <select id="mode"><option value="load">1 · three.js (the game's engine), graphics made at page load</option><option value="late">2 · three.js, graphics made after VR starts</option><option value="raw">3 · No engine, exactly like the official sample</option></select></span></label>
 <p>Compare with the official sample, opened in this same browser: <a style="color:#8fd0ff" href="https://immersive-web.github.io/webxr-samples/immersive-vr-session.html" target="_blank">immersive-vr-session</a></p>
 <div class="row"><button class="alt" id="plain">Plain (nothing on)</button><button class="alt" id="all">Everything the game does</button></div>
+<label style="border-color:#8fd0ff"><input type="checkbox" id="o_classic"><span><b>I · THE FIX: classic picture surface</b><small>Stops three.js using the newer "layers" way of drawing, so it draws the way the official sample does. Try mode 1 with only this on</small></span></label>
 <label><input type="checkbox" id="o_ctx"><span><b>A · Graphics made VR-ready at load</b><small>The game creates its drawing context ready for VR before you press anything</small></span></label>
 <label><input type="checkbox" id="o_floor"><span><b>B · Floor tracking</b><small>Asks the headset for floor-level and boundary tracking, and checks floor tracking before starting</small></span></label>
 <label><input type="checkbox" id="o_shaders"><span><b>C · Hundreds of shaders built at load</b><small>About <select id="n_shaders"><option>100</option><option selected>300</option><option>600</option></select> graphics programs, like the game's warm-up</small></span></label>
@@ -48,7 +49,7 @@ canvas#c2{width:120px;height:90px;border:1px solid #1f3342;border-radius:8px}
 <script type="module">
 import * as THREE from 'three';
 const $ = id => document.getElementById(id);
-const OPTS = ['ctx', 'floor', 'shaders', 'mem', 'pass', 'second', 'scale', 'busy'];
+const OPTS = ['classic', 'ctx', 'floor', 'shaders', 'mem', 'pass', 'second', 'scale', 'busy'];
 const saved = JSON.parse(localStorage.getItem('vrbench-opts') || '{}');
 for (const k of OPTS) $('o_' + k).checked = !!saved[k];
 if (saved.mode) $('mode').value = saved.mode;
@@ -65,7 +66,7 @@ $('plain').onclick = () => { for (const k of OPTS) $('o_' + k).checked = false; 
 $('all').onclick = () => { for (const k of OPTS) $('o_' + k).checked = true; reload(); };
 $('clear').onclick = () => { localStorage.removeItem(LOGK); showLog(); };
 const O = {}; for (const k of OPTS) O[k] = $('o_' + k).checked;
-const on = 'mode ' + ({ load: 1, late: 2, raw: 3 })[MODE] + ': ' + (OPTS.filter(k => O[k]).map(k => k === 'shaders' ? 'C(' + $('n_shaders').value + ')' : k === 'mem' ? 'D(' + $('n_mem').value + 'MB)' : ({ ctx: 'A', floor: 'B', pass: 'E', second: 'F', scale: 'G', busy: 'H' })[k]).join(' ') || 'plain');
+const on = 'mode ' + ({ load: 1, late: 2, raw: 3 })[MODE] + ': ' + (OPTS.filter(k => O[k]).map(k => k === 'shaders' ? 'C(' + $('n_shaders').value + ')' : k === 'mem' ? 'D(' + $('n_mem').value + 'MB)' : ({ classic: 'I', ctx: 'A', floor: 'B', pass: 'E', second: 'F', scale: 'G', busy: 'H' })[k]).join(' ') || 'plain');
 const stat = t => { $('stat').textContent = t; };
 const where = `page: ${location.protocol.replace(':', '')} · secure: ${window.isSecureContext} · WebXR: ${navigator.xr ? 'yes' : 'no'}`;
 stat('Setting up (' + on + ')…\n' + where);
@@ -184,6 +185,7 @@ async function enter() {
     if (O.floor) { let type = 'local-floor'; try { await s.requestReferenceSpace('local-floor'); } catch (e) { type = 'local'; } renderer.xr.setReferenceSpaceType(type); }
     else renderer.xr.setReferenceSpaceType('local');
     if (O.scale) { renderer.xr.setFramebufferScaleFactor(.8); renderer.xr.setFoveation(1); }
+    if (O.classic) { let o = s, d; while (o && !(d = Object.getOwnPropertyDescriptor(o, 'renderState'))) o = Object.getPrototypeOf(o); const read = d.get ? () => d.get.call(s) : () => d.value; Object.defineProperty(s, 'renderState', { configurable: true, get() { return new Proxy(read(), { get: (tt, k) => k === 'layers' ? undefined : Reflect.get(tt, k) }); } }); }
     await renderer.xr.setSession(s);
   } catch (e) { log(`[${on}] session set-up failed: ${e.message || e}`); try { s.end(); } catch (er) {} return; }
   Object.assign(S, { session: s, raw: 0, drawn: 0, start: performance.now(), logged: false, err: '' });

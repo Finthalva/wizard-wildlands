@@ -12028,6 +12028,16 @@ function xrRender(dt) {
 }
 
 /* ---- going in and coming out ---- */
+// Chrome on a PC (a Quest over Link) offers the newer "layers" way of handing pictures to the headset, and three.js takes it when it's
+// offered, but there the headset never asks for a single frame. The plain way, which the official WebXR samples use, works.
+// So on a PC, three.js is shown a session that doesn't offer layers. (The Quest's own browser keeps them: they work there.)
+function xrClassicLayer(s) {
+  try {
+    let o = s, d; while (o && !(d = Object.getOwnPropertyDescriptor(o, 'renderState'))) o = Object.getPrototypeOf(o); if (!d) return;
+    const read = d.get ? () => d.get.call(s) : () => d.value;
+    Object.defineProperty(s, 'renderState', { configurable: true, get() { return new Proxy(read(), { get: (t, k) => k === 'layers' ? undefined : Reflect.get(t, k) }); } });
+  } catch (e) { console.warn('[vr] classic layer', e); }
+}
 async function enterVR() {
   if (XR.session || !navigator.xr) return;
   XR.starting = true; let s;
@@ -12039,6 +12049,7 @@ async function enterVR() {
     renderer.xr.setReferenceSpaceType(type);
     try { renderer.xr.setFramebufferScaleFactor(GFX.vrRes); renderer.xr.setFoveation(1); } catch (e) {}
     XRS.hidden = false; XRS.textContent = 'VR: connecting to the headset…';
+    if (!STANDALONE) xrClassicLayer(s);
     await renderer.xr.setSession(s);
   } catch (e) { XR.starting = false; toast('The headset would not start: ' + ((e && e.message) || e), '#ffb38a'); try { s.end(); } catch (er) {} return; }
   XRS.hidden = false; XRS.textContent = 'VR: starting…';
