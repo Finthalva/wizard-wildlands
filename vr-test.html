@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wildlands VR test bench</title>
+<style>
+:root{color-scheme:dark}
+body{margin:0;background:#07111a;color:#f1e6d2;font:16px/1.5 system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:24px}
+h1{font:600 26px Georgia,serif;margin:0 0 4px}
+p{color:#a9b4b8;margin:4px 0 14px}
+label{display:flex;gap:12px;align-items:flex-start;background:#0d1a24;border:1px solid #1f3342;border-radius:10px;padding:10px 12px;margin:6px 0;cursor:pointer}
+label b{display:block}label small{color:#a9b4b8}
+input[type=checkbox]{width:20px;height:20px;margin-top:3px;flex:none}
+select{background:#0d1a24;color:#f1e6d2;border:1px solid #1f3342;border-radius:6px;padding:2px 6px}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+button{font:600 16px system-ui,sans-serif;border:0;border-radius:999px;padding:12px 22px;cursor:pointer;background:#ffa25a;color:#1a0f06}
+button.alt{background:#1f3342;color:#f1e6d2}
+#go{background:#8fd0ff;color:#06141f;font-size:18px}
+#stat{position:sticky;top:0;background:#06141f;border:1px solid #8fd0ff;border-radius:10px;padding:10px 14px;margin:10px 0;font-weight:600;color:#bfe6ff;white-space:pre-wrap}
+#log{background:#0d1a24;border-radius:10px;padding:10px 14px;font:13px/1.5 ui-monospace,monospace;white-space:pre-wrap;min-height:60px}
+canvas#c2{width:120px;height:90px;border:1px solid #1f3342;border-radius:8px}
+</style>
+</head>
+<body>
+<main>
+<h1>Wildlands VR test bench</h1>
+<p>Each switch copies one thing the game does. Try <b>Plain</b> first; if that works, turn switches on one at a time (reload the page between tries) until VR stops starting. The log below keeps every try, so one screenshot at the end is enough.</p>
+<div id="stat">Loading…</div>
+<label style="cursor:default"><span><b>Mode</b><small>How VR is started. The official sample makes its graphics <i>after</i> VR starts, with no engine.</small><br>
+<select id="mode"><option value="load">1 · three.js (the game's engine), graphics made at page load</option><option value="late">2 · three.js, graphics made after VR starts</option><option value="raw">3 · No engine, exactly like the official sample</option></select></span></label>
+<div class="row"><button class="alt" id="plain">Plain (nothing on)</button><button class="alt" id="all">Everything the game does</button></div>
+<label><input type="checkbox" id="o_ctx"><span><b>A · Graphics made VR-ready at load</b><small>The game creates its drawing context ready for VR before you press anything</small></span></label>
+<label><input type="checkbox" id="o_floor"><span><b>B · Floor tracking</b><small>Asks the headset for floor-level and boundary tracking, and checks floor tracking before starting</small></span></label>
+<label><input type="checkbox" id="o_shaders"><span><b>C · Hundreds of shaders built at load</b><small>About <select id="n_shaders"><option>100</option><option selected>300</option><option>600</option></select> graphics programs, like the game's warm-up</small></span></label>
+<label><input type="checkbox" id="o_mem"><span><b>D · Lots of graphics memory in use</b><small>Holds <select id="n_mem"><option value="256">256 MB</option><option value="1024" selected>1 GB</option><option value="2048">2 GB</option><option value="3072">3 GB</option></select> of textures on the graphics card</small></span></label>
+<label><input type="checkbox" id="o_pass"><span><b>E · Drawing through an extra image</b><small>Draws the scene into a hidden image first, then a colour pass into the headset (how the game draws in VR now)</small></span></label>
+<label><input type="checkbox" id="o_second"><span><b>F · A second 3D canvas on the page</b><small>Like the satchel's little wizard preview</small></span></label>
+<label><input type="checkbox" id="o_scale"><span><b>G · 80% sharpness and foveation</b><small>The game's lighter headset settings</small></span></label>
+<label><input type="checkbox" id="o_busy"><span><b>H · Busy page</b><small>Keeps the page working hard between frames (about 8 ms of work, 60 times a second), like the game's own updates</small></span></label>
+<div class="row"><button id="go" disabled>Enter VR</button><button class="alt" id="clear">Clear log</button></div>
+<canvas id="c2" hidden></canvas>
+<div id="log"></div>
+</main>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+const $ = id => document.getElementById(id);
+const OPTS = ['ctx', 'floor', 'shaders', 'mem', 'pass', 'second', 'scale', 'busy'];
+const saved = JSON.parse(localStorage.getItem('vrbench-opts') || '{}');
+for (const k of OPTS) $('o_' + k).checked = !!saved[k];
+if (saved.mode) $('mode').value = saved.mode;
+if (saved.n_shaders) $('n_shaders').value = saved.n_shaders; if (saved.n_mem) $('n_mem').value = saved.n_mem;
+const save = () => { const o = {}; for (const k of OPTS) o[k] = $('o_' + k).checked; o.n_shaders = $('n_shaders').value; o.n_mem = $('n_mem').value; o.mode = $('mode').value; localStorage.setItem('vrbench-opts', JSON.stringify(o)); };
+const LOGK = 'vrbench-log', logEl = $('log');
+const showLog = () => { logEl.textContent = (JSON.parse(localStorage.getItem(LOGK) || '[]')).join('\n') || 'No tries yet.'; };
+const log = line => { const L = JSON.parse(localStorage.getItem(LOGK) || '[]'); L.push(new Date().toLocaleTimeString() + '  ' + line); localStorage.setItem(LOGK, JSON.stringify(L.slice(-40))); showLog(); };
+showLog();
+const reload = () => { save(); location.reload(); };
+for (const k of OPTS) $('o_' + k).onchange = reload; $('n_shaders').onchange = reload; $('n_mem').onchange = reload; $('mode').onchange = reload;
+const MODE = $('mode').value, RAWMODE = MODE === 'raw';
+$('plain').onclick = () => { for (const k of OPTS) $('o_' + k).checked = false; reload(); };
+$('all').onclick = () => { for (const k of OPTS) $('o_' + k).checked = true; reload(); };
+$('clear').onclick = () => { localStorage.removeItem(LOGK); showLog(); };
+const O = {}; for (const k of OPTS) O[k] = $('o_' + k).checked;
+const on = 'mode ' + ({ load: 1, late: 2, raw: 3 })[MODE] + ': ' + (OPTS.filter(k => O[k]).map(k => k === 'shaders' ? 'C(' + $('n_shaders').value + ')' : k === 'mem' ? 'D(' + $('n_mem').value + 'MB)' : ({ ctx: 'A', floor: 'B', pass: 'E', second: 'F', scale: 'G', busy: 'H' })[k]).join(' ') || 'plain');
+const stat = t => { $('stat').textContent = t; };
+const where = `page: ${location.protocol.replace(':', '')} · secure: ${window.isSecureContext} · WebXR: ${navigator.xr ? 'yes' : 'no'}`;
+stat('Setting up (' + on + ')…\n' + where);
+
+// ---- the renderer
+let renderer = null;
+const base = { antialias: true, powerPreference: 'high-performance' };
+function makeRenderer(xrc) {
+if ((O.ctx || xrc) && navigator.xr) { const canvas = document.createElement('canvas'), context = canvas.getContext('webgl2', { ...base, alpha: false, depth: true, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false, xrCompatible: true }); renderer = new THREE.WebGLRenderer({ ...base, canvas, context }); }
+else renderer = new THREE.WebGLRenderer(base);
+renderer.setPixelRatio(1); renderer.setSize(480, 270); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.xr.enabled = true;
+renderer.domElement.style.cssText = 'display:block;margin:10px 0;border-radius:10px;border:1px solid #1f3342';
+$('go').before(renderer.domElement);
+renderer.domElement.addEventListener('webglcontextlost', () => { S.lost++; log(`[${on}] the graphics context was LOST`); });
+renderer.domElement.addEventListener('webglcontextrestored', () => log(`[${on}] the graphics context came back`));
+}
+const probe = document.createElement('canvas').getContext('webgl2'), dbg = probe && probe.getExtension('WEBGL_debug_renderer_info');
+const gpu = dbg ? probe.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown';
+
+// ---- a small scene: a ring of cubes and a floor, so you can tell at once that it's drawing
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#0b1622'); scene.fog = new THREE.FogExp2('#0b1622', .05);
+const camera = new THREE.PerspectiveCamera(70, 480 / 270, .1, 200); camera.position.set(0, 1.6, 2.5);
+scene.add(new THREE.HemisphereLight('#bcd4ff', '#20140c', 1.2)); const sun = new THREE.DirectionalLight('#ffe0b0', 2); sun.position.set(3, 6, 2); scene.add(sun);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#3a2a1e' })); scene.add(floor);
+const cubes = []; for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, m = new THREE.Mesh(new THREE.BoxGeometry(.3, .3, .3), new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(i / 12, .6, .55) })); m.position.set(Math.cos(a) * 2, 1.4, Math.sin(a) * 2); scene.add(m); cubes.push(m); }
+
+function setupHeavy() {
+// ---- C: hundreds of distinct shader programs, built the way the game warms up (both flat and headset variants)
+if (O.shaders) {
+  const n = +$('n_shaders').value, g = new THREE.Group(), geo = new THREE.SphereGeometry(.05, 8, 6);
+  for (let i = 0; i < n; i++) {
+    const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(i / n, .5, .5), roughness: (i % 10) / 10 });
+    mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', `#include <fog_fragment>\n  gl_FragColor.rgb *= ${(1 + i * 1e-5).toFixed(6)};\n  for (int k = 0; k < ${4 + i % 13}; k++) gl_FragColor.rgb += sin(gl_FragColor.rgb * float(k)) * .0001;`); };
+    mat.customProgramCacheKey = () => 'bench' + i;
+    const m = new THREE.Mesh(geo, mat); m.position.set((i % 30) * .15 - 2.2, .2 + Math.floor(i / 30) * .15, -3); g.add(m);
+  }
+  scene.add(g);
+  const t0 = performance.now(), rt = new THREE.WebGLRenderTarget(64, 64, { type: THREE.HalfFloatType });
+  renderer.setRenderTarget(rt); renderer.compile(scene, camera); renderer.setRenderTarget(null);
+  renderer.compileAsync(scene, camera).then(() => log(`[${on}] shaders built at load: ${renderer.info.programs.length} programs in ${((performance.now() - t0) / 1000).toFixed(1)} s`));
+}
+// ---- D: graphics memory held
+if (O.mem) {
+  const mb = +$('n_mem').value, n = Math.round(mb / 16), data = new Uint8Array(2048 * 2048 * 4);
+  for (let i = 0; i < data.length; i += 4097) data[i] = i & 255;
+  window.__keep = []; for (let i = 0; i < n; i++) { const t = new THREE.DataTexture(data, 2048, 2048); t.needsUpdate = true; renderer.initTexture(t); window.__keep.push(t); }
+}
+// ---- F: a second WebGL canvas, drawing all the time
+if (O.second) {
+  const c2 = $('c2'); c2.hidden = false; const r2 = new THREE.WebGLRenderer({ canvas: c2, antialias: true, alpha: true, preserveDrawingBuffer: true }); r2.setSize(120, 90, false);
+  const s2 = new THREE.Scene(), cam2 = new THREE.PerspectiveCamera(40, 4 / 3, .1, 10); cam2.position.z = 3; s2.add(new THREE.AmbientLight('#fff', 2));
+  const k = new THREE.Mesh(new THREE.TorusKnotGeometry(.6, .2, 80, 12), new THREE.MeshStandardMaterial({ color: '#8a5aff' })); s2.add(k);
+  setInterval(() => { k.rotation.y += .05; r2.render(s2, cam2); }, 33);
+}
+}
+// ---- E: the extra-image path, like the game's VR drawing
+const PP = { rt: null, scene: new THREE.Scene(), cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1) };
+PP.mat = new THREE.ShaderMaterial({ uniforms: { t: { value: null } }, depthTest: false, depthWrite: false, toneMapped: false,
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+  fragmentShader: 'uniform sampler2D t; varying vec2 vUv; void main(){ vec3 c = texture2D(t, vUv).rgb; c = c / (1. + c); gl_FragColor = vec4(pow(c, vec3(1./2.2)), 1.); }' });
+PP.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), PP.mat));
+
+// ---- the frame loop, with the same heartbeat the game uses
+const S = { lost: 0, session: null, raw: 0, drawn: 0, start: 0, last: 0, err: '', fbw: 0, fbh: 0 };
+addEventListener('error', e => { S.err = String(e.message).slice(0, 100); });
+addEventListener('unhandledrejection', e => { S.err = String((e.reason && e.reason.message) || e.reason).slice(0, 100); });
+function busy() { const t = performance.now(); let x = 0; while (performance.now() - t < 8) x += Math.sqrt(x + 1); return x; }
+if (O.busy) setInterval(busy, 16);
+function startLoop() { renderer.setAnimationLoop((t, frame) => {
+  try {
+    cubes.forEach((c, i) => { c.rotation.x = t / 900 + i; c.rotation.y = t / 700; });
+    if (frame) { S.drawn++; S.last = performance.now(); }
+    if (O.pass && renderer.xr.isPresenting) {
+      const out = renderer.getRenderTarget(), w = out ? out.width : 1, h = out ? out.height : 1;
+      if (!PP.rt || PP.rt.width !== w || PP.rt.height !== h) { if (PP.rt) PP.rt.dispose(); PP.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 2 }); }
+      renderer.setRenderTarget(PP.rt); renderer.render(scene, camera);
+      PP.mat.uniforms.t.value = PP.rt.texture; renderer.setRenderTarget(out); renderer.xr.enabled = false;
+      try { renderer.render(PP.scene, PP.cam); } finally { renderer.xr.enabled = true; }
+    } else renderer.render(scene, camera);
+  } catch (e) { S.err = String(e.message || e).slice(0, 100); }
+}); }
+if (MODE === 'load') { makeRenderer(false); setupHeavy(); startLoop(); }
+setInterval(() => {
+  const base = `${on}  ·  graphics card: ${gpu}\n${where}`;
+  if (!S.session) return;
+  const secs = ((performance.now() - S.start) / 1000).toFixed(0), ss = S.session, rs = ss.renderState || {};
+  const info = `session: ${ss.visibilityState || '?'} · base layer: ${rs.baseLayer ? rs.baseLayer.framebufferWidth + 'x' + rs.baseLayer.framebufferHeight : 'none'} · layers: ${rs.layers ? rs.layers.length : 'n/a'} · features: ${(ss.enabledFeatures || []).join(', ') || '?'}${S.lost ? ' · CONTEXT LOST x' + S.lost : ''}`;
+  if (S.raw === 0) stat(`VR started ${secs} s ago, but the headset hasn't sent a single frame${S.err ? '\nerror: ' + S.err : ''}\n${info}\n${base}`);
+  else stat(`VR is working: ${S.raw} headset frames, ${S.drawn} drawn${S.err ? '\nerror: ' + S.err : ''}\n${info}\n${base}`);
+  if (!S.logged && (S.raw > 30 || performance.now() - S.start > 15000)) { S.logged = true; log(`[${on}] ${S.raw > 30 ? 'WORKS: ' + S.raw + ' frames' : 'FAILED: no frames after 15 s'} · ${info}${S.err ? ' · error: ' + S.err : ''}`); }
+}, 500);
+
+// ---- entering VR, done the way the game does it for the switches that are on
+async function enterRaw() {                     // the official sample's way, nothing else
+  let s; try { s = await navigator.xr.requestSession('immersive-vr'); } catch (e) { log(`[${on}] could not start a session: ${e.message || e}`); return; }
+  try {
+    const cv = document.createElement('canvas'), g = cv.getContext('webgl2', { xrCompatible: true }) || cv.getContext('webgl', { xrCompatible: true });
+    cv.addEventListener('webglcontextlost', () => { S.lost++; });
+    s.updateRenderState({ baseLayer: new XRWebGLLayer(s, g) });
+    const ref = await s.requestReferenceSpace('local');
+    Object.assign(S, { session: s, raw: 0, drawn: 0, start: performance.now(), logged: false, err: '' });
+    const onFrame = (t, f) => { if (S.session !== s) return; s.requestAnimationFrame(onFrame); S.raw++; f.getViewerPose(ref); g.bindFramebuffer(g.FRAMEBUFFER, s.renderState.baseLayer.framebuffer); g.clearColor(.1, .25 + .2 * Math.sin(t / 400), .45, 1); g.clear(g.COLOR_BUFFER_BIT); S.drawn++; };
+    s.requestAnimationFrame(onFrame);
+    s.addEventListener('end', () => { if (!S.logged) { S.logged = true; log(`[${on}] ended after ${S.raw} headset frames`); } S.session = null; $('go').textContent = 'Enter VR'; });
+    $('go').textContent = 'Leave VR';
+  } catch (e) { log(`[${on}] set-up failed: ${e.message || e}`); try { s.end(); } catch (er) {} }
+}
+async function enter() {
+  if (RAWMODE) return enterRaw();
+  let s;
+  try { s = await navigator.xr.requestSession('immersive-vr', O.floor ? { optionalFeatures: ['local-floor', 'bounded-floor'] } : undefined); }
+  catch (e) { log(`[${on}] could not start a session: ${e.message || e}`); return; }
+  if (!renderer) { makeRenderer(true); setupHeavy(); startLoop(); }   // mode 2: graphics made now, after VR has started, like the sample
+  try {
+    if (O.floor) { let type = 'local-floor'; try { await s.requestReferenceSpace('local-floor'); } catch (e) { type = 'local'; } renderer.xr.setReferenceSpaceType(type); }
+    else renderer.xr.setReferenceSpaceType('local');
+    if (O.scale) { renderer.xr.setFramebufferScaleFactor(.8); renderer.xr.setFoveation(1); }
+    await renderer.xr.setSession(s);
+  } catch (e) { log(`[${on}] session set-up failed: ${e.message || e}`); try { s.end(); } catch (er) {} return; }
+  Object.assign(S, { session: s, raw: 0, drawn: 0, start: performance.now(), logged: false, err: '' });
+  const L = s.renderState.baseLayer; if (L) { S.fbw = L.framebufferWidth; S.fbh = L.framebufferHeight; }
+  const beat = () => { if (S.session !== s) return; S.raw++; s.requestAnimationFrame(beat); }; s.requestAnimationFrame(beat);
+  s.addEventListener('end', () => { if (!S.logged) { S.logged = true; log(`[${on}] ended after ${S.raw} headset frames${S.err ? ' · error: ' + S.err : ''}`); } S.session = null; stat('VR ended. ' + on + '\n' + where); $('go').textContent = 'Enter VR'; });
+  $('go').textContent = 'Leave VR';
+}
+$('go').onclick = () => { if (S.session) S.session.end(); else enter(); };
+if (navigator.xr) navigator.xr.isSessionSupported('immersive-vr').then(ok => { $('go').disabled = !ok; stat((ok ? 'Ready. ' : 'This browser says it can\'t do VR. ') + on + '\n' + where + '\ngraphics card: ' + gpu); }).catch(e => stat('VR check failed: ' + e.message));
+else stat('This browser has no WebXR at all.\n' + where);
+</script>
+</body>
+</html>
