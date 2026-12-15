@@ -382,8 +382,12 @@ renderer.setPixelRatio(pixelRatio);
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.55;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// A standalone headset (the Quest's own browser) gets a lighter game, decided now, before any shader is built: no shadows unless asked
+// for (and then cheaper ones), four moving lamp-lights instead of eight, thinner grass, and the headset view drawn straight to the screen.
+const STANDALONE = /OculusBrowser|Quest|Pico|Wolvic/i.test(navigator.userAgent);
+let SA_SHADOWS = false; try { SA_SHADOWS = localStorage.getItem('hollowmere-sa-shadows') === '1'; } catch (e) {}
+renderer.shadowMap.enabled = !STANDALONE || SA_SHADOWS;
+renderer.shadowMap.type = STANDALONE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 // the sun/moon shadow follows smoothly every frame; the campfire's never moves, so it is drawn once and kept (see below)
 document.body.prepend(renderer.domElement);
 
@@ -418,7 +422,7 @@ composer.addPass(new OutputPass());
 const uTime = { value: 0 }, uNight = { value: 1 };
 const GLOWS = [];                                   // emissive materials that glow less by day
 const glowReg = (m, base) => { GLOWS.push({ m, base: base ?? m.emissiveIntensity }); return m; };
-let high = !matchMedia('(pointer:coarse)').matches;  // phones start on low quality
+let high = !matchMedia('(pointer:coarse)').matches && !STANDALONE;  // phones start on low quality
 try { const g = JSON.parse(localStorage.getItem('hollowmere-gfx') || '{}'); if (typeof g.high === 'boolean') high = g.high; } catch (e) {}
 
 /* ================= NOISE + TERRAIN FUNCTION ================= */
@@ -860,7 +864,7 @@ moon.material.color.setScalar(1.6); moon.scale.setScalar(21); scene.add(moon);
 const hemi = new THREE.HemisphereLight('#4a6a8c', '#141a12', 1.0); scene.add(hemi);
 const moonLight = new THREE.DirectionalLight('#a9c1ff', 1.35);
 moonLight.castShadow = true;
-moonLight.shadow.mapSize.set(2048, 2048);
+moonLight.shadow.mapSize.set(STANDALONE ? 1024 : 2048, STANDALONE ? 1024 : 2048);
 Object.assign(moonLight.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 160 });
 moonLight.shadow.bias = -0.0004; moonLight.shadow.normalBias = 0.04;
 scene.add(moonLight, moonLight.target);
@@ -1036,7 +1040,7 @@ function detailCull(all, DK = 1) {
 }
 function updateLOD(all) {
   if (!FAR.built) buildFar();
-  const DK = distK(); FAR.start = 230 * DK; FAR.u.value = FAR.start;   // the render distance setting scales every distance below
+  const DK = distK(); FAR.start = 230 * DK; FAR.u.value = FAR.start; for (const m of FAR.meshes) m.visible = FAR.start < camera.far;   // the render distance setting scales every distance below (and the cheap far trees, which only start at FAR.start, are skipped when that's past the edge of view)
   detailCull(all, DK);
   const cp = camera.position;
   for (const T of LOD_TILES) {
@@ -1231,7 +1235,7 @@ function buildGrass(count) {
   }
   grassMeshes = [...instanced(grassGeo, grassMat, list, { hide: 60 }), ...instanced(tuftGeo, tuftMat, tufts, { hide: 70 })];
 }
-buildGrass(high ? 86000 : 34000);
+buildGrass(STANDALONE ? 14000 : high ? 86000 : 34000);
 
 // Lantern posts along the path, each a warm point light.
 const flickers = [];
@@ -4410,9 +4414,9 @@ function updatePlay(dt, t) {
 const AIM = { fb: false, bolt: false, ice: false };   // aim helpers: the fireball arc, the lightning ring, the lance sight mark
 try { const a = JSON.parse(localStorage.getItem('hollowmere-aim') || '{}'); for (const k in AIM) if (typeof a[k] === 'boolean') AIM[k] = a[k]; } catch (e) {}
 const saveAim = () => { try { localStorage.setItem('hollowmere-aim', JSON.stringify(AIM)); } catch (e) {} };
-const GFX = { fov: 68, fps: true, auto: true, dist: 100, vrDist: 60, vrRes: .8, vrTurn: 'snap', vrShadow: 2 };
+const GFX = { fov: 68, fps: true, auto: true, dist: 100, vrDist: STANDALONE ? 45 : 60, vrRes: STANDALONE ? .7 : .8, vrTurn: 'snap', vrShadow: STANDALONE ? 3 : 2 };
 try { const g = JSON.parse(localStorage.getItem('hollowmere-gfx') || '{}'); if (g.fov >= 55 && g.fov <= 100) GFX.fov = g.fov; if (typeof g.fps === 'boolean') GFX.fps = g.fps; if (typeof g.auto === 'boolean') GFX.auto = g.auto; } catch (e) {}
-try { const g = JSON.parse(localStorage.getItem('hollowmere-gfx') || '{}'); if (g.dist >= 40 && g.dist <= 150) GFX.dist = g.dist; if (g.vrDist >= 30 && g.vrDist <= 150) GFX.vrDist = g.vrDist; if (g.vrScale >= .5 && g.vrScale <= 1.3) GFX.vrRes = g.vrScale; if (g.vrTurn === 'smooth' || g.vrTurn === 'snap') GFX.vrTurn = g.vrTurn; if (g.vrShadow === 1 || g.vrShadow === 2) GFX.vrShadow = g.vrShadow; } catch (e) {}
+try { const g = JSON.parse(localStorage.getItem('hollowmere-gfx') || '{}'); if (g.dist >= 40 && g.dist <= 150) GFX.dist = g.dist; if (g.vrDist >= 30 && g.vrDist <= 150) GFX.vrDist = g.vrDist; if (g.vrScale >= .5 && g.vrScale <= 1.3) GFX.vrRes = g.vrScale; if (g.vrTurn === 'smooth' || g.vrTurn === 'snap') GFX.vrTurn = g.vrTurn; if (g.vrShadow >= 1 && g.vrShadow <= 3) GFX.vrShadow = g.vrShadow; } catch (e) {}
 const distK = () => (XR.on ? GFX.vrDist : GFX.dist) / 100;   // render distance: 1 is the woods as they were drawn
 const saveGfx = () => { try { localStorage.setItem('hollowmere-gfx', JSON.stringify({ ...GFX, vrScale: GFX.vrRes, high })); } catch (e) {} };
 function applyGfx() { camera.fov = GFX.fov; camera.updateProjectionMatrix(); document.getElementById('fps').style.display = GFX.fps ? '' : 'none'; }
@@ -4420,7 +4424,7 @@ function applyQuality(rebuild) {
   document.getElementById('qual').textContent = 'Quality: ' + (high ? 'high' : 'low');
   pixelRatio = high ? Math.min(devicePixelRatio, 2) : Math.min(devicePixelRatio, 1) * .75;
   renderer.setPixelRatio(pixelRatio); composer.setPixelRatio(pixelRatio); bloom.enabled = high;
-  if (rebuild) buildGrass(high ? 86000 : 34000); resize();
+  if (rebuild) buildGrass(STANDALONE ? 14000 : high ? 86000 : 34000); resize();
 }
 document.getElementById('qual').onclick = () => { high = !high; applyQuality(true); saveGfx(); if (LOBBY) LOBBY.dirty = true; };
 function resize() { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); }
@@ -4781,7 +4785,7 @@ function towerLevel() { if (!inCabinFootprint(player.x, player.z, .3)) return nu
   const found = [];
   scene.traverse(o => { if (!o.isPointLight || o.castShadow) return; let p = o; while (p) { if (p === rig) return; p = p.parent; } found.push(o); });
   for (const l of found) { LAMPS.push({ l, wp: l.getWorldPosition(new THREE.Vector3()), lv: lampLv(l) }); l.parent.remove(l); }
-  for (let i = 0; i < 8; i++) { const pl = new THREE.PointLight('#ffffff', 0, 10, 2); scene.add(pl); LIGHT_POOL.push(pl); }
+  for (let i = 0; i < (STANDALONE ? 4 : 8); i++) { const pl = new THREE.PointLight('#ffffff', 0, 10, 2); scene.add(pl); LIGHT_POOL.push(pl); }   // (a standalone headset: the 4 nearest)
 }
 function updateLightPool() {
   const cp = camera.position;
@@ -11695,7 +11699,7 @@ function wrDraw() {
   const bar = (y, k, c, label) => { g.fillStyle = 'rgba(255,255,255,.1)'; vrRR(g, 20, y, 230, 16, 8); g.fill(); g.fillStyle = c; vrRR(g, 20, y, Math.max(16, 230 * Math.max(0, Math.min(1, k))), 16, 8); g.fill(); g.fillStyle = '#f1e6d2'; g.font = '600 16px Nunito, sans-serif'; g.textAlign = 'left'; g.fillText(label, 262, y + 14); };
   bar(20, HP.hp / HP.max, HP.ko > 0 ? '#7a3a3a' : '#e0584a', Math.round(HP.hp) + ' health'); bar(46, state.mana / MANA_MAX, '#5aa8ff', Math.round(state.mana) + ' mana');
   g.textAlign = 'right'; g.fillStyle = '#f1e6d2'; g.font = '700 22px Nunito, sans-serif'; g.fillText(clockEl.querySelector('b').textContent, W - 22, 36);
-  g.font = '15px Nunito, sans-serif'; g.fillStyle = '#a9b4b8'; g.fillText(clockEl.querySelector('span').textContent, W - 22, 58);
+  g.font = '15px Nunito, sans-serif'; g.fillStyle = XRD.fps && XRD.fps < 60 ? '#ffb38a' : '#a9b4b8'; g.fillText(`${XRD.fps || '–'} fps · game ${XRD.gameMs.toFixed(0)} ms`, W - 22, 58);
   const known = state.spells.includes(state.spell), sp = SPELL_PAGES[pageIdx()];
   g.textAlign = 'left'; g.font = '400 25px "Young Serif", Georgia, serif'; g.fillStyle = known ? '#ffd9b0' : '#8a7a6a'; g.fillText(known ? sp.name : 'A blank page', 22, 100);
   const [cx, cy, cw, ch] = WR_CHIP; g.fillStyle = 'rgba(255,162,90,.16)'; vrRR(g, cx, cy, cw, ch, 19); g.fill(); g.strokeStyle = 'rgba(255,162,90,.5)'; g.lineWidth = 1.5; g.stroke();
@@ -11725,7 +11729,7 @@ function wrUpdate(dt) {
   WR.on += ((look > .8 ? 1 : 0) - WR.on) * Math.min(1, dt * 8); WR.mesh.material.opacity = WR.on; WR.mesh.visible = WR.on > .02;   // it lights up when you glance at it
   if ((WR.t2 = (WR.t2 || 0) - dt) <= 0 && WR.mesh.visible) {
     WR.t2 = .2; const q = $('quest');
-    const sig = [Math.round(HP.hp), Math.round(state.mana), state.sel, state.spell, BLD.shape, state.spells.length, ...[state.off, ...[0, 1, 2, 3, 4].map(i => state.slots[HOT + i])].map(s => s ? s.id + s.n + (s.col || '') : '-'), clockEl.textContent, q && !q.hidden ? q.textContent : ''].join('|');
+    const sig = [Math.round(HP.hp), Math.round(state.mana), state.sel, state.spell, BLD.shape, state.spells.length, ...[state.off, ...[0, 1, 2, 3, 4].map(i => state.slots[HOT + i])].map(s => s ? s.id + s.n + (s.col || '') : '-'), clockEl.textContent, XRD.fps, Math.round(XRD.gameMs), q && !q.hidden ? q.textContent : ''].join('|');
     if (sig !== WR.sig) { WR.sig = sig; wrDraw(); WR.t.needsUpdate = true; }
   }
 }
@@ -11850,6 +11854,7 @@ function xrInput(dt) {
 
 /* ---- each frame: before the game moves you (where's your head, which way the sticks push) ---- */
 function xrPre(frame, dt) {
+  XRD.tick = performance.now();
   if (!XR.on || !frame || !XR.base) return;
   const pose = frame.getViewerPose(XR.base); if (!pose) return;
   const tp = pose.transform.position, to = pose.transform.orientation;
@@ -11955,7 +11960,7 @@ function xrAfter(dt) {
 const XRS = document.createElement('div'); XRS.id = 'xrstat'; XRS.hidden = true;
 Object.assign(XRS.style, { position: 'fixed', left: '50%', top: '12px', transform: 'translateX(-50%)', zIndex: 60, background: 'rgba(6,20,31,.92)', color: '#bfe6ff', font: '600 14px Nunito, sans-serif', padding: '8px 16px', borderRadius: '999px', border: '1px solid rgba(143,208,255,.5)', pointerEvents: 'none', whiteSpace: 'nowrap' });
 document.body.appendChild(XRS);
-const XRD = { ms: 0, n: 0, t: 0, err: '', last: 0, raw: 0 };
+const XRD = { ms: 0, n: 0, t: 0, err: '', last: 0, raw: 0, fps: 0, gameMs: 0, tick: 0 };
 addEventListener('error', e => { if (XR.on || XR.starting) XRD.err = String(e.message || e.error || e).slice(0, 90); });
 addEventListener('unhandledrejection', e => { if (XR.on || XR.starting) XRD.err = String((e.reason && e.reason.message) || e.reason).slice(0, 90); });
 setInterval(() => {                               // keeps the status honest even if the game's frames stop coming
@@ -11967,6 +11972,7 @@ function xrStat(raw) {
   XRD.last = performance.now();                            // on the monitor, while you're in the headset: is it drawing, and how fast
   XRD.n++; XRD.ms += raw * 1000; XRD.t += raw;
   if (XRD.t < .5) return;
+  XRD.fps = Math.round(XRD.n / XRD.t);
   const gl = renderer.getContext(), L = XR.session && XR.session.renderState.baseLayer;
   XRS.hidden = false;
   XRS.textContent = `VR: ${XLOAD.state === 2 ? 'drawing' : 'preparing the woods (' + Math.round((performance.now() - XLOAD.t0) / 1000) + ' s)'} · ${Math.round(XRD.n / XRD.t)} fps (${(XRD.ms / XRD.n).toFixed(0)} ms a frame) · ${L ? L.framebufferWidth + '×' + L.framebufferHeight : '?'} · view ${GFX.vrDist}% · sharpness ${Math.round(GFX.vrRes * 100)}%${XRD.err ? ' · last error: ' + XRD.err : ''}`;
@@ -11998,11 +12004,18 @@ function xloadRender() {
 }
 function xrRender(dt) {
   XR.frame++;
-  renderer.shadowMap.autoUpdate = GFX.vrShadow === 2 ? XR.frame % 2 === 0 : true;
+  renderer.shadowMap.autoUpdate = XR.frame % GFX.vrShadow === 0;
+  XRD.gameMs += ((performance.now() - XRD.tick) - XRD.gameMs) * .1;   // how long the game's own update took this frame (before drawing)
   const out = renderer.getRenderTarget();         // the headset's own framebuffer, which three set up for this frame
   if (XR.on && XR.base) XR.rigObj.add(camera);    // for the draw, the eyes hang off the play space, which the headset positions them in
   try {
     if (PORTAL.on) { portalRender(dt); return; }
+    if (STANDALONE) {                              // the Quest's own browser: straight into the headset (its shaders were built in the menu), no extra pass
+      renderer.render(scene, camera);
+      const ac = renderer.autoClear; renderer.autoClear = false;
+      try { renderer.render(XUI, camera); } finally { renderer.autoClear = ac; }
+      return;
+    }
     const w = out ? out.width : renderer.domElement.width, h = out ? out.height : renderer.domElement.height;
     if (!XPP.rt || XPP.rt.width !== w || XPP.rt.height !== h) { if (XPP.rt) XPP.rt.dispose(); XPP.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 2 }); }
     renderer.setRenderTarget(XPP.rt); renderer.render(scene, camera);                       // 1: the woods, both eyes side by side, with the flat screen's programs
@@ -12049,21 +12062,24 @@ function xrEnd() {
   toast(started ? 'Back on the flat screen. Click the woods to look around' : 'Back on the flat screen', '#bfe6ff');
 }
 function renderVRButtons() {
-  for (const id of ['vrgo', 'vrbtn']) { const b = $(id); if (!b) continue; b.hidden = !XR.supported; b.textContent = XR.on ? 'Leave VR' : 'Enter VR'; }
+  const wait = STANDALONE && XR.compiled !== 'done' && !XR.on;
+  for (const id of ['vrgo', 'vrbtn']) { const b = $(id); if (!b) continue; b.hidden = !XR.supported; b.disabled = wait; b.textContent = XR.on ? 'Leave VR' : wait ? 'Getting VR ready…' : 'Enter VR'; }
 }
 function xrPrecompile() {                         // the headset draws with different shader settings: build them now, in the glade, not mid-stride
-  if (XR.compiled) return; XR.compiled = true;
+  if (XR.compiled) return; XR.compiled = 'busy'; renderVRButtons();
+  const done = () => { if (XR.compiled !== 'done') { XR.compiled = 'done'; renderVRButtons(); } };
   try {
     const hid = []; scene.traverse(o => { if (!o.isLight && !o.visible) { hid.push(o); o.visible = true; } });
     const rt = renderer.getRenderTarget(); renderer.setRenderTarget(null);
-    const p = renderer.compileAsync(scene, camera); renderer.setRenderTarget(rt);
-    for (const o of hid) o.visible = false; p.catch(() => {});
-  } catch (e) { console.warn(e); }
+    let p; try { p = renderer.compileAsync(scene, camera); } finally { renderer.setRenderTarget(rt); for (const o of hid) o.visible = false; }
+    p.then(done, done);
+  } catch (e) { console.warn(e); done(); }
+  setTimeout(done, 60000);
 }
 $('vrgo').onclick = () => { if (XR.on) { XR.session.end(); return; } enterVR(); if (!audio) startAudio(); };   // into the glade, in the headset: "Enter the woods" is on the page in front of you
 renderer.domElement.addEventListener('webglcontextlost', () => { XRS.hidden = false; XRS.textContent = 'VR: the graphics card reset the game\'s drawing. Reload the page and try again'; });
 $('vrbtn').onclick = () => { if (XR.on) XR.session.end(); else enterVR(); };
-if (navigator.xr && navigator.xr.isSessionSupported) navigator.xr.isSessionSupported('immersive-vr').then(ok => { XR.supported = !!ok; renderVRButtons();  if (LOBBY) LOBBY.dirty = true; }).catch(() => {});
+if (navigator.xr && navigator.xr.isSessionSupported) navigator.xr.isSessionSupported('immersive-vr').then(ok => {  XR.supported = !!ok; renderVRButtons(); if (ok && STANDALONE) setTimeout(xrPrecompile, 600);  if (LOBBY) LOBBY.dirty = true; }).catch(() => {});
 function vrHelpHTML() {
   const rows = [['Walk', 'Left stick (click it in to stroll faster)'], ['Turn', 'Right stick left / right'], ['Look around', 'Just look'], ['Aim', 'Point your right hand'],
     ['Cast, swing, drink', 'Right trigger (hold to charge, let go to cast)'], ['Wind Slash', 'Hold right trigger, sweep the staff, let go'], ['Pick up / use / talk', 'Right grip'], ['Jump', 'A'], ['Windstep dash', 'Left grip'],
@@ -12237,7 +12253,7 @@ function settingsHTML() {
     <div class="opt"><div>Render distance in VR<br><span>A headset draws everything twice, so it needs a shorter view to stay smooth</span></div><input type="range" id="lvrdist" min="30" max="150" step="5" value="${GFX.vrDist}"><span id="lvrdistv">${GFX.vrDist}%</span></div>
     <div class="opt"><div>Headset sharpness<br><span>Takes effect the next time you enter VR</span></div><input type="range" id="lvrres" min="50" max="130" step="5" value="${Math.round(GFX.vrRes * 100)}"><span id="lvrresv">${Math.round(GFX.vrRes * 100)}%</span></div>
     <div class="opt">Turning ${seg('vrturn', [['snap', 'Snap'], ['smooth', 'Smooth']], GFX.vrTurn)}</div>
-    <div class="opt"><div>Shadows in VR<br><span>Every other frame is much lighter work</span></div>${seg('vrshadow', [[2, 'Every other'], [1, 'Every frame']], GFX.vrShadow)}</div>
+    <div class="opt"><div>Shadows in VR<br><span>${STANDALONE ? 'On this headset shadows cost a lot. Changing this reloads the game' : 'Updating them less often is much lighter work'}</span></div>${STANDALONE ? `<button class="small" data-act="sashadow">${SA_SHADOWS ? 'On (tap to turn off)' : 'Off (tap to turn on)'}</button>` : seg('vrshadow', [[3, 'Every third'], [2, 'Every other'], [1, 'Every frame']], GFX.vrShadow)}</div>
     <button class="small wide" data-act="${XR.on ? 'vrexit' : 'vrenter'}" style="margin-top:8px">${XR.on ? 'Leave VR' : 'Enter VR'}</button>` : ''}
     <h3>Keys</h3>
     ${KEYBINDS.map(([a, l]) => `<div class="bind"><em>${l}</em><button data-bind="${a}" class="${LOBBY.wait === a ? 'wait' : ''}">${LOBBY.wait === a ? 'Press a key…' : KB(a)}</button></div>`).join('')}
@@ -12283,6 +12299,7 @@ lobbyEl.addEventListener('click', e => {
   if (b.dataset.set === 'vrshadow') { GFX.vrShadow = +b.dataset.v; saveGfx(); return renderLobby(); }
   if (b.dataset.set === 'high') { const v = b.dataset.v === '1'; if (v !== high) { high = v; applyQuality(true); saveGfx(); } return renderLobby(); }
   const a = b.dataset.act, id = b.dataset.w;
+  if (a === 'sashadow') { try { localStorage.setItem('hollowmere-sa-shadows', SA_SHADOWS ? '0' : '1'); } catch (er) {} try { persist(); } catch (er) {} location.reload(); return; }
   if (a === 'vrenter') { enterVR(); return; } if (a === 'vrexit') { if (XR.session) XR.session.end(); return; }
   if (a === 'kreset') { for (const [k, , d] of KEYBINDS) BIND[k] = d; buildRemap(); keysReset(); return renderLobby(); }
   if (a === 'host') netHost();
