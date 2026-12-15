@@ -4416,7 +4416,7 @@ try { const a = JSON.parse(localStorage.getItem('hollowmere-aim') || '{}'); for 
 const saveAim = () => { try { localStorage.setItem('hollowmere-aim', JSON.stringify(AIM)); } catch (e) {} };
 const GFX = { fov: 68, fps: true, auto: true, dist: 100, vrDist: STANDALONE ? 45 : 60, vrRes: STANDALONE ? .7 : .8, vrTurn: 'snap', vrShadow: STANDALONE ? 3 : 2 };
 try { const g = JSON.parse(localStorage.getItem('hollowmere-gfx') || '{}'); if (g.fov >= 55 && g.fov <= 100) GFX.fov = g.fov; if (typeof g.fps === 'boolean') GFX.fps = g.fps; if (typeof g.auto === 'boolean') GFX.auto = g.auto; } catch (e) {}
-try { const g = JSON.parse(localStorage.getItem('hollowmere-gfx') || '{}'); if (g.dist >= 40 && g.dist <= 150) GFX.dist = g.dist; if (g.vrDist >= 30 && g.vrDist <= 150) GFX.vrDist = g.vrDist; if (g.vrScale >= .5 && g.vrScale <= 1.3) GFX.vrRes = g.vrScale; if (g.vrTurn === 'smooth' || g.vrTurn === 'snap') GFX.vrTurn = g.vrTurn; if (g.vrShadow >= 1 && g.vrShadow <= 3) GFX.vrShadow = g.vrShadow; } catch (e) {}
+try { const g = JSON.parse(localStorage.getItem('hollowmere-gfx') || '{}'); if (g.dist >= 40 && g.dist <= 150) GFX.dist = g.dist; if (g.vrDist >= 30 && g.vrDist <= 150) GFX.vrDist = g.vrDist; if (g.vrScale >= .5 && g.vrScale <= 1.3) GFX.vrRes = g.vrScale; if (g.vrTurn === 'smooth' || g.vrTurn === 'snap' || g.vrTurn === 'off') GFX.vrTurn = g.vrTurn; if (g.vrShadow >= 1 && g.vrShadow <= 3) GFX.vrShadow = g.vrShadow; } catch (e) {}
 const distK = () => (XR.on ? GFX.vrDist : GFX.dist) / 100;   // render distance: 1 is the woods as they were drawn
 const saveGfx = () => { try { localStorage.setItem('hollowmere-gfx', JSON.stringify({ ...GFX, vrScale: GFX.vrRes, high })); } catch (e) {} };
 function applyGfx() { camera.fov = GFX.fov; camera.updateProjectionMatrix(); document.getElementById('fps').style.display = GFX.fps ? '' : 'none'; }
@@ -11479,6 +11479,7 @@ for (const o of [MIR.panel, MIR.bookPage, MIR.leaf]) o.frustumCulled = false;
 function mirTarget() {
   if (!started) return startEl.classList.contains('hide') ? null : { root: $('lobby'), mode: 'panel', lobby: true };
   if (ui.open === 'book') return { root: bookEl, mode: 'book' };
+  if (ui.open === 'map') return { root: mapEl, mode: 'book', map: true };   // the map is drawn straight onto the open book (one map across both pages)
   if (ui.open === 'libbook') return { root: libEl, mode: 'book' };
   let best = null;
   for (const el of document.querySelectorAll('[role=dialog], #tqask, #portaltxt')) if (!el.hidden && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden') best = el;   // the last one open sits on top
@@ -11486,9 +11487,10 @@ function mirTarget() {
 }
 function mirSet(T) {
   if (MIR.obs) MIR.obs.disconnect(); MIR.obs = null;
-  MIR.root = T ? T.root : null; MIR.mode = T ? T.mode : null; MIR.lobby = !!(T && T.lobby); MIR.ready = false; MIR.dirty = true; MIR.place = true; MIR.leafA = null; MIR.leafPivot.visible = false;
+  MIR.root = T ? T.root : null; MIR.mode = T ? T.mode : null; MIR.map = !!(T && T.map); VMAP.z = 1; VMAP.cx = VMAP.cy = .5; MIR.lobby = !!(T && T.lobby); MIR.ready = false; MIR.dirty = true; MIR.place = true; MIR.leafA = null; MIR.leafPivot.visible = false;
   for (const VH of Object.values(XR.hands)) { VH.dEl = VH.hEl = null; if (VH.ui === 'mir') VH.ui = null; }
   if (!MIR.root) return;
+  if (MIR.map) { MIR.hasCanvas = false; return; }   // (drawn by mapDraw, not by picturing the page)
   MIR.hasCanvas = !!MIR.root.querySelector('canvas');
   MIR.obs = new MutationObserver(recs => {
     MIR.dirty = true;
@@ -11500,7 +11502,7 @@ function mirSet(T) {
 function mirCrop(root) {
   const vw = innerWidth, vh = innerHeight, clip = q => { const x = Math.max(0, q.left), y = Math.max(0, q.top); return { x, y, w: Math.max(8, Math.min(vw, q.right) - x), h: Math.max(8, Math.min(vh, q.bottom) - y) }; };
   let parts = [];
-  if (MIR.mode === 'book') parts = [...root.querySelectorAll('.bookcard, .bmarks, .tbook, .tnav, .tcount')];
+  if (MIR.mode === 'book') parts = [...root.querySelectorAll('.bookcard, .tbook, .tnav, .tcount')];   // (the bookmarks are real tabs on the book in VR)
   else { const r = root.getBoundingClientRect(); if (r.width * r.height < vw * vh * .8) return clip(r); parts = [...root.children]; }
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
   for (const c of parts) { if (c.hidden) continue; const cs = getComputedStyle(c); if (cs.display === 'none' || cs.visibility === 'hidden') continue; const q = c.getBoundingClientRect(); if (q.width < 2 || q.height < 2) continue; x0 = Math.min(x0, q.left); y0 = Math.min(y0, q.top); x1 = Math.max(x1, q.right); y1 = Math.max(y1, q.bottom); }
@@ -11535,7 +11537,21 @@ function mirSync(root, clone) {                   // what cloning leaves behind:
     if (a.scrollTop || a.scrollLeft) for (const c of b.children) c.style.translate = `${-a.scrollLeft}px ${-a.scrollTop}px`;
   }
 }
+const VMAP = { z: 1, cx: .5, cy: .5, W: 1600 };
+function mapDraw() {                              // base, explored-land fog and the 'you are here' layer, copied straight from the game's map canvases
+  MIR.last = performance.now(); MIR.dirty = false;
+  const W = VMAP.W, H = Math.round(W * MAP_H / MAP_W), cv = MIR.cv;
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; MIR.tex.dispose(); MIR.tex = new THREE.CanvasTexture(cv); MIR.tex.colorSpace = THREE.SRGBColorSpace; MIR.tex.anisotropy = 4; MIR.mat.map = MIR.tex; MIR.mat.needsUpdate = true; }
+  const g = cv.getContext('2d'), z = VMAP.z, sw = 1 / z, sh = 1 / z;
+  VMAP.cx = Math.max(sw / 2, Math.min(1 - sw / 2, VMAP.cx)); VMAP.cy = Math.max(sh / 2, Math.min(1 - sh / 2, VMAP.cy));
+  const u0 = VMAP.cx - sw / 2, v0 = VMAP.cy - sh / 2;
+  g.fillStyle = '#e9dfc4'; g.fillRect(0, 0, W, H);
+  for (const c of [mapBase, $('mapfog'), mapTop]) if (c && c.width) g.drawImage(c, u0 * c.width, v0 * c.height, sw * c.width, sh * c.height, 0, 0, W, H);
+  g.strokeStyle = 'rgba(90,60,30,.45)'; g.lineWidth = 6; g.strokeRect(3, 3, W - 6, H - 6);
+  MIR.tex.needsUpdate = true; MIR.crop = { x: 0, y: 0, w: W, h: H }; MIR.card = null; MIR.ready = true;
+}
 async function mirDraw() {
+  if (MIR.map) return mapDraw();
   const root = MIR.root; if (!root) return;
   MIR.busy = true; MIR.dirty = false; MIR.last = performance.now();
   try {
@@ -11607,15 +11623,20 @@ function mirUpdate(dt) {
   if ((MIR.check -= dt) <= 0) { MIR.check = .12; const T = mirTarget(); if ((T ? T.root : null) !== MIR.root || (T && T.mode !== MIR.mode)) mirSet(T); }
   if (!MIR.root) { MIR.panel.visible = MIR.book.visible = false; return; }
   const now = performance.now();
-  if (!MIR.busy && ((MIR.dirty && now - MIR.last > 140) || (MIR.hasCanvas && now - MIR.last > 2000))) mirDraw();
-  const book = MIR.mode === 'book', w = book ? .5 : MIR.lobby ? 1.75 : Math.min(1.05, Math.max(.5, MIR.crop.w * .00105)), h = w * MIR.crop.h / MIR.crop.w;
+  if (MIR.map) { if (now - MIR.last > 200) mapDraw(); }
+  else if (!MIR.busy && ((MIR.dirty && now - MIR.last > 140) || (MIR.hasCanvas && now - MIR.last > 2000))) mirDraw();
+  const book = MIR.mode === 'book', w = book ? (MIR.map ? .56 : .5) : MIR.lobby ? 1.75 : Math.min(1.05, Math.max(.5, MIR.crop.w * .00105)), h = w * MIR.crop.h / MIR.crop.w;
   MIR.bw = w; MIR.bh = h;
   if (book) {
     const Lh = XR.hands.left; let goal = MIR.goal;
     if (Lh.src && Lh.gripP) { Lh.grip.getWorldPosition(goal); const away = XRV.v.copy(goal).sub(XR.head); away.y = 0; away.normalize(); goal.addScaledVector(XRV.up, h * .5 - .02).addScaledVector(away, .07); }
     else { goal.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw)).multiplyScalar(.55).add(XR.head); goal.y = XR.head.y - .15; }
-    if (MIR.place) { MIR.place = false; MIR.book.position.copy(goal); } else MIR.book.position.lerp(goal, 1 - Math.exp(-dt * 16));
-    MIR.book.lookAt(XR.head);
+    XRV.o = XRV.o || new THREE.Object3D(); XRV.o.position.copy(goal); XRV.o.lookAt(XR.head);
+    if (MIR.place) { MIR.place = false; MIR.book.position.copy(goal); MIR.book.quaternion.copy(XRV.o.quaternion); }
+    else {
+      if (MIR.book.position.distanceTo(goal) > .006) MIR.book.position.lerp(goal, 1 - Math.exp(-dt * 7));   // small tremors are ignored; real moves are followed smoothly
+      MIR.book.quaternion.slerp(XRV.o.quaternion, 1 - Math.exp(-dt * 5));
+    }
     MIR.bookPage.scale.set(w, h, 1); MIR.bookBack.scale.set(w + .036, h + .036, .022);
     MIR.book.visible = MIR.ready; MIR.panel.visible = false;
     const A = MIR.leafA;
@@ -11633,7 +11654,8 @@ function mirUpdate(dt) {
       MIR.goal.copy(XR.head).addScaledVector(fwd, dist); MIR.goal.y = XR.head.y - (MIR.lobby ? .08 : .12);
       if (MIR.place) MIR.panel.position.copy(MIR.goal); MIR.place = false; MIR.away = 0;
     }
-    MIR.panel.position.lerp(MIR.goal, 1 - Math.exp(-dt * 5)); MIR.panel.lookAt(XR.head);
+    MIR.panel.position.lerp(MIR.goal, 1 - Math.exp(-dt * 5));
+    XRV.o = XRV.o || new THREE.Object3D(); XRV.o.position.copy(MIR.panel.position); XRV.o.lookAt(XR.head); MIR.panel.quaternion.slerp(XRV.o.quaternion, 1 - Math.exp(-dt * 6));
     MIR.panel.scale.set(w, h, 1); MIR.panel.visible = MIR.ready; MIR.book.visible = false;
   }
 }
@@ -11649,7 +11671,7 @@ function mirRange(el, x, commit) {
   if (commit) el.dispatchEvent(new Event('change', { bubbles: true }));
 }
 function mirInput(VH, uv, phase) {               // the pointer becomes a mouse on the page underneath
-  if (!MIR.root || !uv) return;
+  if (!MIR.root || !uv || MIR.map) return;
   const [x, y] = mirPoint(uv), el = mirElAt(x, y), isRange = n => n && n.matches && n.matches('input[type=range]');
   if (phase === 'down') {
     VH.dEl = el; if (!el) return;
@@ -11669,6 +11691,10 @@ function mirInput(VH, uv, phase) {               // the pointer becomes a mouse 
   MIR.dirty = true;
 }
 function mirScroll(uv, dy) {
+  if (MIR.map) {                                  // on the map: the right stick zooms in toward where you're pointing
+    const k = Math.exp(-dy * .004), px = VMAP.cx + (uv.x - .5) / VMAP.z, py = VMAP.cy + (.5 - uv.y) / VMAP.z;
+    VMAP.z = Math.max(1, Math.min(5, VMAP.z * k)); VMAP.cx += (px - VMAP.cx) * (1 - 1 / k) * .6; VMAP.cy += (py - VMAP.cy) * (1 - 1 / k) * .6; return;
+  }
   const [x, y] = mirPoint(uv), el = mirElAt(x, y); if (!el) return;
   const ev = new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: x, clientY: y, deltaY: dy, deltaMode: 0 }); el.dispatchEvent(ev);
   if (ev.defaultPrevented) { MIR.dirty = true; return; }
@@ -11682,6 +11708,46 @@ function bookFlick(dir) {                         // a flick across the open gri
   if (next) { next.click(); return; }
   const marks = [...bookEl.querySelectorAll('.bmarks [data-mark]')].filter(m => m.dataset.mark !== 'places'), j = marks.findIndex(m => m.classList.contains('on')), m = marks[j + dir];
   if (m) m.click(); else sfx.nope();
+}
+
+/* ---- bookmark tabs on the book you hold: Spells, Potions, Tales, Journal, Map. Point and pull a trigger to open that part; the open one again closes it ---- */
+const TAB_DEF = { spells: ['Spells', '#a8402e'], potions: ['Potions', '#3f7a4a'], tales: ['Tales', '#7a4a9a'], journal: ['Journal', '#2f5e8a'], places: ['Map', '#b8862e'] };
+const TABS = { group: new THREE.Group(), list: [], sig: '', hover: null };
+TABS.group.matrixAutoUpdate = false; TABS.group.visible = false; XUI.add(TABS.group);
+for (const k in TAB_DEF) {
+  const c = vrCanvas(256, 128), m = new THREE.Mesh(new THREE.PlaneGeometry(1, .5), vrMat({ map: c.t, depthWrite: true })); m.userData.mark = k; m.userData.c = c; m.renderOrder = 24; m.visible = false; TABS.group.add(m); TABS.list.push(m);
+}
+function tabPaint(m, on, hover) {
+  const c = m.userData.c, g = c.g, [name, col] = TAB_DEF[m.userData.mark]; g.clearRect(0, 0, 256, 128);
+  g.fillStyle = col; vrRR(g, 0, 6, 250, 116, 22); g.fill(); g.fillStyle = 'rgba(255,255,255,' + (on ? .32 : hover ? .2 : .06) + ')'; vrRR(g, 0, 6, 250, 116, 22); g.fill();
+  if (on) { g.strokeStyle = '#ffe9c4'; g.lineWidth = 7; vrRR(g, 4, 10, 242, 108, 20); g.stroke(); }
+  g.fillStyle = '#fff6e4'; g.font = '700 46px Nunito, sans-serif'; g.textAlign = 'center'; g.fillText(name, 140, 80); c.t.needsUpdate = true;
+}
+const tabActive = () => ui.open === 'map' ? 'places' : ui.open === 'book' ? bookTab : null;
+function tabsUpdate() {
+  const reading = MIR.mode === 'book' && MIR.book.visible && (ui.open === 'book' || ui.open === 'map'), small = !reading && L.id === 'spellbook' && L.model && L.model.visible && L.pend.parent === XR.hands.left.mount && started;
+  TABS.group.visible = reading || small; if (!TABS.group.visible) return;
+  const marks = Object.keys(TAB_DEF).filter(hasMark), act = tabActive(), sig = marks.join() + act + TABS.hover + reading;
+  if (sig !== TABS.sig) { TABS.sig = sig; for (const m of TABS.list) { m.visible = marks.includes(m.userData.mark); if (m.visible) tabPaint(m, m.userData.mark === act, m.userData.mark === TABS.hover); } }
+  let i = 0;
+  if (reading) {                                  // sticking out of the right-hand edge of the open book, top to bottom
+    MIR.book.updateMatrixWorld(); TABS.group.matrix.copy(MIR.book.matrixWorld);
+    const tw = .075, th = .0375;
+    for (const m of TABS.list) if (m.visible) { m.scale.set(tw, tw, 1); m.rotation.set(0, 0, 0); m.position.set(MIR.bw / 2 + tw * .42, MIR.bh / 2 - .04 - i++ * (th + .007), -.002); }
+  } else {                                        // the little book in your hand: along its right edge, lying in the page
+    L.model.updateMatrixWorld(); TABS.group.matrix.copy(L.model.matrixWorld);
+    const tw = .062, th = .031;
+    for (const m of TABS.list) if (m.visible) { m.scale.set(tw, tw, 1); m.rotation.set(-Math.PI / 2, 0, 0); m.position.set(.155 + tw * .4, .012, -.085 + i++ * (th + .005)); }
+  }
+  TABS.group.matrixWorld.copy(TABS.group.matrix);
+}
+function tabClick(k) {
+  const act = tabActive(); sfx.page && sfx.page();
+  if (act === k) { if (ui.open === 'map') closeMap(); else closeBook(); return; }   // the open tab again: close the book back to your spell page
+  if (ui.open === 'book' || ui.open === 'map') { const b = document.querySelector(`.bmarks [data-mark="${k}"]`); if (b) b.click(); return; }
+  if (!started) return;
+  if (ui.open === 'inv') closeInv(); else if (ui.open) closePanel();
+  if (k === 'places') openMap(); else { bookTab = k; openBook(); }
 }
 
 /* ---- on your left wrist: health, mana, the time, the page you're on, and your hotbar ---- */
@@ -11805,15 +11871,23 @@ function xrHit(VH, isR) {
   XRV.ray.set(o, d); XRV.ray.far = 8; let best = null;
   const test = (obj, kind, rec) => { if (!obj || !obj.visible) return; const h = XRV.ray.intersectObject(obj, rec)[0]; if (h && (!best || h.distance < best.distance)) best = { kind, distance: h.distance, uv: h.uv ? h.uv.clone() : null, point: h.point.clone() }; };
   if (MIR.root && MIR.ready) { if (MIR.mode === 'book') { if (isR) test(MIR.bookPage, 'mir'); } else test(MIR.panel, 'mir'); }
+  if (TABS.group.visible) { const h = XRV.ray.intersectObject(TABS.group, true).find(x => x.object.visible); if (h && (!best || h.distance < best.distance + .05)) best = { kind: 'tab', mark: h.object.userData.mark, distance: h.distance, uv: null, point: h.point.clone() }; }
+  const tab = best && best.kind === 'tab' ? best : null;
   if (isR) {
     if (WR.mesh.visible && WR.on > .5) test(WR.mesh, 'wrist');
     if (L.id === 'spellbook' && L.model && L.model.visible && L.pend.parent === XR.hands.left.mount) test(L.model, 'tome', true);
   }
+  if (tab && best !== tab && best.kind === 'tome' && tab.distance < best.distance + .05) best = tab;   // a tab wins over the page right beside it
   return best;
 }
 const XRB = { TRIG: 0, GRIP: 1, STICK: 3, A: 4, B: 5 };
 const xbtn = (VH, i) => !!VH.now[i], xpressed = (VH, i) => !!VH.now[i] && !VH.prev[i], xreleased = (VH, i) => !VH.now[i] && !!VH.prev[i];
 const xaxis = (VH, i) => VH.gp && VH.gp.axes.length > i ? VH.gp.axes[i] : 0;
+function xrPage(dir) {                            // whichever page is open: a section of the grimoire, a library book, or your spells
+  if (ui.open === 'book' || ui.open === 'libbook') return bookFlick(dir);
+  if (ui.open === 'map') { VMAP.z = Math.max(1, Math.min(5, VMAP.z * (dir > 0 ? 1.5 : 1 / 1.5))); return; }   // (on the map: zoom in and out)
+  if (started && !ui.open) turnPage(dir);
+}
 function xrInput(dt) {
   const Rh = XR.hands.right, Lh = XR.hands.left;
   for (const VH of [Rh, Lh]) { VH.prev = VH.now; VH.now = VH.gp ? VH.gp.buttons.map(b => b.pressed) : []; VH.hit = xrHit(VH, VH === Rh); if (VH.hit && VH.hit.uv) VH.lastUV = VH.hit.uv; }
@@ -11825,9 +11899,10 @@ function xrInput(dt) {
         VH.ui = h.kind;
         if (h.kind === 'mir') mirInput(VH, h.uv, 'down');
         else if (h.kind === 'wrist') wrClick(h.uv);
+        else if (h.kind === 'tab') tabClick(h.mark);
         else if (h.kind === 'tome') { const p = L.model.worldToLocal(h.point.clone()); turnPage(p.x < 0 ? -1 : 1); }
       } else if (isR) xrCastDown();
-      else if (started && !ui.open) turnPage(1);
+      else xrPage(1);
     } else if (xbtn(VH, XRB.TRIG) && VH.ui === 'mir' && VH.hit && VH.hit.kind === 'mir') mirInput(VH, VH.hit.uv, 'move');
     else if (xreleased(VH, XRB.TRIG)) { if (VH.ui) { if (VH.ui === 'mir') mirInput(VH, VH.hit && VH.hit.kind === 'mir' ? VH.hit.uv : VH.lastUV, 'up'); VH.ui = null; } else if (isR) xrCastUp(); }
     if (!xbtn(VH, XRB.TRIG) && VH.hit && VH.hit.kind === 'mir' && performance.now() - VH.hoverAt > 60) { VH.hoverAt = performance.now(); mirInput(VH, VH.hit.uv, 'hover'); }
@@ -11841,13 +11916,13 @@ function xrInput(dt) {
   if (Rh.hit && Rh.hit.kind === 'mir') { if (Math.abs(ry) > .15) mirScroll(Rh.hit.uv, ry * dt * 1100); }
   else if (started && !ui.open) { if (Math.abs(ry) > .75 && !Rh.stickLatch) { Rh.stickLatch = true; selectHot((state.sel + (ry > 0 ? 1 : 4)) % 5); WR.sig = ''; } }
   if (Math.abs(ry) < .35) Rh.stickLatch = false;
-  // left hand: grip dashes, X opens the grimoire, Y the map (hold Y for the menu); the stick walks, or turns the grimoire's pages while it's open
+  // left hand: grip dashes; X turns the grimoire back a page, Y forward (hold Y for the menu); the stick walks
   if (xpressed(Lh, XRB.GRIP)) xrKey('ControlLeft');
-  if (xpressed(Lh, XRB.A)) xrKey('KeyB');
+  if (xpressed(Lh, XRB.A)) xrPage(-1);
   if (xpressed(Lh, XRB.B)) { Lh.yAt = performance.now(); Lh.yN = 0; Lh.yFired = false; }
   if (xbtn(Lh, XRB.B)) Lh.yN++;
   if (xbtn(Lh, XRB.B) && !Lh.yFired && performance.now() - Lh.yAt > 700 && Lh.yN > 24) { Lh.yFired = true; if (started) { if (ui.open === 'inv') closeInv(); else if (ui.open === 'book') closeBook(); else if (ui.open === 'map') closeMap(); else if (ui.open) closePanel(); openMenu(); } }
-  if (xreleased(Lh, XRB.B) && !Lh.yFired) xrKey('KeyM');
+  if (xreleased(Lh, XRB.B) && !Lh.yFired) xrPage(1);
   if ((ui.open === 'book' || ui.open === 'libbook')) { const lx = xaxis(Lh, 2); if (Math.abs(lx) > .7 && !Lh.stickLatch) { Lh.stickLatch = true; bookFlick(lx > 0 ? 1 : -1); } if (Math.abs(lx) < .35) Lh.stickLatch = false; }
   if (xpressed(Lh, XRB.STICK)) { XR.run = !XR.run; tone(XR.run ? 700 : 500, .07, { vol: .03, type: 'triangle' }); }
 }
@@ -11883,7 +11958,8 @@ function xrPre(frame, dt) {
   keys.ShiftLeft = XR.run;
   // turning: the right stick, in snaps or smoothly
   const rx = xaxis(Rh, 2);
-  if (GFX.vrTurn === 'smooth') { if (Math.abs(rx) > .2) XR.rigYaw -= Math.sign(rx) * (Math.abs(rx) - .2) / .8 * 2.4 * dt; }
+  if (GFX.vrTurn === 'off') {}
+  else if (GFX.vrTurn === 'smooth') { if (Math.abs(rx) > .3) XR.rigYaw -= Math.sign(rx) * (Math.abs(rx) - .3) / .7 * 2.4 * dt; }
   else { if (Math.abs(rx) > .7 && !XR.turnLatch) { XR.turnLatch = true; XR.rigYaw -= Math.sign(rx) * Math.PI / 6; } if (Math.abs(rx) < .3) XR.turnLatch = false; }
   player.yaw = XR.rigYaw + XR.hYaw; player.pitch = Math.max(-1.3, Math.min(1.3, XR.hPitch)); XR.setYaw = player.yaw;
 }
@@ -11927,7 +12003,10 @@ function xrMount(H, VH, dt) {
     if (H.model) H.model.rotation.x = 0;
     const pos = VH.grip.localToWorld(XRV.v.set(0, .1, -.02)), N = XRV.v2.copy(XR.head).sub(pos).normalize(), up = XRV.v3.copy(XRV.up).addScaledVector(N, -N.y).normalize().negate();
     const X = new THREE.Vector3().crossVectors(N, up); XRV.m2.makeBasis(X, N, up); XRV.q.setFromRotationMatrix(XRV.m2);
-    p.quaternion.copy(XRV.q2).invert().multiply(XRV.q); VH.mount.worldToLocal(p.position.copy(pos)); p.scale.setScalar(1.05);
+    const T = XR.tome || (XR.tome = { p: pos.clone(), q: XRV.q.clone() });                    // the book glides after your hand rather than shaking with it
+    if (T.p.distanceTo(pos) > .25) { T.p.copy(pos); T.q.copy(XRV.q); }
+    else { if (T.p.distanceTo(pos) > .005) T.p.lerp(pos, 1 - Math.exp(-dt * 9)); T.q.slerp(XRV.q, 1 - Math.exp(-dt * 6)); }
+    p.quaternion.copy(XRV.q2).invert().multiply(T.q); VH.mount.worldToLocal(p.position.copy(T.p)); p.scale.setScalar(1.05);
   } else { upright(); p.position.set(0, .035, -.03); }
   if (H.model) H.model.visible = !(H === L && MIR.mode === 'book' && MIR.root) && !(anim && H === R && anim.item);   // put the little book away while the big one is open
 }
@@ -11947,7 +12026,8 @@ function xrAfter(dt) {
     else if (L.id === 'spellbook' && L.model && L.model.visible && L.pend.parent === Lh.mount && started) { const s = flick(L.model, p => Math.abs(p.x) < .22 && Math.abs(p.z) < .16 && p.y > -.06 && p.y < .16); if (s) { Rh.flickCd = .45; turnPage(-s); } }
   }
   if (XR.slash && Math.random() < .6) burst(xrTip(), '#cfeaff', 1);
-  mirUpdate(dt); wrUpdate(dt); tstUpdate(); prmUpdate();
+  mirUpdate(dt); tabsUpdate(); wrUpdate(dt); tstUpdate(); prmUpdate();
+  { const h = Rh.hit && Rh.hit.kind === 'tab' ? Rh.hit.mark : Lh.hit && Lh.hit.kind === 'tab' ? Lh.hit.mark : null; if (h !== TABS.hover) TABS.hover = h; }
   for (const VH of [Rh, Lh]) {
     if (!VH.rayP) { VH.dot.visible = false; continue; }
     const h = VH.hit, aimy = VH === Rh && started && !ui.open && (R.id === 'staff' || R.id === 'wand');
@@ -12010,7 +12090,7 @@ function xrRender(dt) {
   if (XR.on && XR.base) XR.rigObj.add(camera);    // for the draw, the eyes hang off the play space, which the headset positions them in
   try {
     if (PORTAL.on) { portalRender(dt); return; }
-    if (STANDALONE) {                              // the Quest's own browser: straight into the headset (its shaders were built in the menu), no extra pass
+    if (!XR.usePass) {                             // straight into the headset (its shaders are built in the menu, before you go in), no extra pass
       renderer.render(scene, camera);
       const ac = renderer.autoClear; renderer.autoClear = false;
       try { renderer.render(XUI, camera); } finally { renderer.autoClear = ac; }
@@ -12059,7 +12139,7 @@ async function enterVR() {
   if (document.pointerLockElement) document.exitPointerLock();
   s.addEventListener('end', xrEnd);
   keysReset(); WR.sig = ''; renderVRButtons(); if (LOBBY) LOBBY.dirty = true;
-  setTimeout(() => toast('Left stick walks, right stick turns. Trigger casts and clicks, grip picks up. B satchel, X grimoire, Y map', '#bfe6ff'), 600);
+  setTimeout(() => toast('Left stick walks, right stick turns. Trigger casts and clicks, grip picks up. B satchel. X and Y turn the grimoire\'s pages; point at its tabs to open it', '#bfe6ff'), 600);
 }
 function xrEnd() {
   XRS.hidden = true;
@@ -12073,7 +12153,7 @@ function xrEnd() {
   toast(started ? 'Back on the flat screen. Click the woods to look around' : 'Back on the flat screen', '#bfe6ff');
 }
 function renderVRButtons() {
-  const wait = STANDALONE && XR.compiled !== 'done' && !XR.on;
+  const wait = XR.compiled !== 'done' && !XR.on;
   for (const id of ['vrgo', 'vrbtn']) { const b = $(id); if (!b) continue; b.hidden = !XR.supported; b.disabled = wait; b.textContent = XR.on ? 'Leave VR' : wait ? 'Getting VR ready…' : 'Enter VR'; }
 }
 function xrPrecompile() {                         // the headset draws with different shader settings: build them now, in the glade, not mid-stride
@@ -12090,12 +12170,12 @@ function xrPrecompile() {                         // the headset draws with diff
 $('vrgo').onclick = () => { if (XR.on) { XR.session.end(); return; } enterVR(); if (!audio) startAudio(); };   // into the glade, in the headset: "Enter the woods" is on the page in front of you
 renderer.domElement.addEventListener('webglcontextlost', () => { XRS.hidden = false; XRS.textContent = 'VR: the graphics card reset the game\'s drawing. Reload the page and try again'; });
 $('vrbtn').onclick = () => { if (XR.on) XR.session.end(); else enterVR(); };
-if (navigator.xr && navigator.xr.isSessionSupported) navigator.xr.isSessionSupported('immersive-vr').then(ok => {  XR.supported = !!ok; renderVRButtons(); if (ok && STANDALONE) setTimeout(xrPrecompile, 600);  if (LOBBY) LOBBY.dirty = true; }).catch(() => {});
+if (navigator.xr && navigator.xr.isSessionSupported) navigator.xr.isSessionSupported('immersive-vr').then(ok => {  XR.supported = !!ok; renderVRButtons(); if (ok) setTimeout(xrPrecompile, 600);  if (LOBBY) LOBBY.dirty = true; }).catch(() => {});
 function vrHelpHTML() {
   const rows = [['Walk', 'Left stick (click it in to stroll faster)'], ['Turn', 'Right stick left / right'], ['Look around', 'Just look'], ['Aim', 'Point your right hand'],
     ['Cast, swing, drink', 'Right trigger (hold to charge, let go to cast)'], ['Wind Slash', 'Hold right trigger, sweep the staff, let go'], ['Pick up / use / talk', 'Right grip'], ['Jump', 'A'], ['Windstep dash', 'Left grip'],
-    ['Satchel', 'B'], ['Grimoire (journal, quests, tales)', 'X'], ['Map', 'Y'], ['Menu and settings', 'Hold Y'], ['Hotbar', 'Right stick up / down, or point at your left wrist'],
-    ['Turn the grimoire\'s page', 'Flick your right hand across it, point and pull a trigger, or left trigger'], ['Click a page, button or slot', 'Point either hand and pull its trigger'], ['Drag in the satchel', 'Hold the trigger on a slot, let go on another'], ['Scroll a page', 'Point at it, push the right stick'], ['Take back a block', 'Click the right stick']];
+    ['Satchel', 'B'], ['Turn the grimoire\'s page', 'X back, Y forward'], ['Open the grimoire: journal, quests, tales, map', 'Point at a tab on the book\'s edge and pull a trigger (the open tab again closes it)'], ['Zoom the map', 'Point at it and push the right stick, or X / Y'], ['Menu and settings', 'Hold Y'], ['Hotbar', 'Right stick up / down, or point at your left wrist'],
+    ['Or turn a page by hand', 'Flick your right hand across the book'], ['Click a page, button or slot', 'Point either hand and pull its trigger'], ['Drag in the satchel', 'Hold the trigger on a slot, let go on another'], ['Scroll a page', 'Point at it, push the right stick'], ['Take back a block', 'Click the right stick']];
   return `<h3>In a VR headset</h3><div class="kgrid">${rows.map(([a, b]) => `<div><span>${a}</span><span>${b}</span></div>`).join('')}</div>`;
 }
 
@@ -12263,7 +12343,7 @@ function settingsHTML() {
     ${XR.supported || XR.on ? `<h3>VR headset</h3>
     <div class="opt"><div>Render distance in VR<br><span>A headset draws everything twice, so it needs a shorter view to stay smooth</span></div><input type="range" id="lvrdist" min="30" max="150" step="5" value="${GFX.vrDist}"><span id="lvrdistv">${GFX.vrDist}%</span></div>
     <div class="opt"><div>Headset sharpness<br><span>Takes effect the next time you enter VR</span></div><input type="range" id="lvrres" min="50" max="130" step="5" value="${Math.round(GFX.vrRes * 100)}"><span id="lvrresv">${Math.round(GFX.vrRes * 100)}%</span></div>
-    <div class="opt">Turning ${seg('vrturn', [['snap', 'Snap'], ['smooth', 'Smooth']], GFX.vrTurn)}</div>
+    <div class="opt"><div>Turning<br><span>Off if your right stick drifts: turn your body instead</span></div>${seg('vrturn', [['snap', 'Snap'], ['smooth', 'Smooth'], ['off', 'Off']], GFX.vrTurn)}</div>
     <div class="opt"><div>Shadows in VR<br><span>${STANDALONE ? 'On this headset shadows cost a lot. Changing this reloads the game' : 'Updating them less often is much lighter work'}</span></div>${STANDALONE ? `<button class="small" data-act="sashadow">${SA_SHADOWS ? 'On (tap to turn off)' : 'Off (tap to turn on)'}</button>` : seg('vrshadow', [[3, 'Every third'], [2, 'Every other'], [1, 'Every frame']], GFX.vrShadow)}</div>
     <button class="small wide" data-act="${XR.on ? 'vrexit' : 'vrenter'}" style="margin-top:8px">${XR.on ? 'Leave VR' : 'Enter VR'}</button>` : ''}
     <h3>Keys</h3>
