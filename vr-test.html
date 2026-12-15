@@ -30,6 +30,7 @@ canvas#c2{width:120px;height:90px;border:1px solid #1f3342;border-radius:8px}
 <div id="stat">Loading…</div>
 <label style="cursor:default"><span><b>Mode</b><small>How VR is started. The official sample makes its graphics <i>after</i> VR starts, with no engine.</small><br>
 <select id="mode"><option value="load">1 · three.js (the game's engine), graphics made at page load</option><option value="late">2 · three.js, graphics made after VR starts</option><option value="raw">3 · No engine, exactly like the official sample</option></select></span></label>
+<p>Compare with the official sample, opened in this same browser: <a style="color:#8fd0ff" href="https://immersive-web.github.io/webxr-samples/immersive-vr-session.html" target="_blank">immersive-vr-session</a></p>
 <div class="row"><button class="alt" id="plain">Plain (nothing on)</button><button class="alt" id="all">Everything the game does</button></div>
 <label><input type="checkbox" id="o_ctx"><span><b>A · Graphics made VR-ready at load</b><small>The game creates its drawing context ready for VR before you press anything</small></span></label>
 <label><input type="checkbox" id="o_floor"><span><b>B · Floor tracking</b><small>Asks the headset for floor-level and boundary tracking, and checks floor tracking before starting</small></span></label>
@@ -81,8 +82,8 @@ $('go').before(renderer.domElement);
 renderer.domElement.addEventListener('webglcontextlost', () => { S.lost++; log(`[${on}] the graphics context was LOST`); });
 renderer.domElement.addEventListener('webglcontextrestored', () => log(`[${on}] the graphics context came back`));
 }
-const probe = document.createElement('canvas').getContext('webgl2'), dbg = probe && probe.getExtension('WEBGL_debug_renderer_info');
-const gpu = dbg ? probe.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown';
+let gpu = 'checked when VR starts (mode 3 makes nothing before that)';
+if (MODE !== 'raw') { const probe = document.createElement('canvas').getContext('webgl2'), dbg = probe && probe.getExtension('WEBGL_debug_renderer_info'); gpu = dbg ? probe.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown'; }
 
 // ---- a small scene: a ring of cubes and a floor, so you can tell at once that it's drawing
 const scene = new THREE.Scene(); scene.background = new THREE.Color('#0b1622'); scene.fog = new THREE.FogExp2('#0b1622', .05);
@@ -163,6 +164,7 @@ async function enterRaw() {                     // the official sample's way, no
   try {
     const cv = document.createElement('canvas'), g = cv.getContext('webgl2', { xrCompatible: true }) || cv.getContext('webgl', { xrCompatible: true });
     cv.addEventListener('webglcontextlost', () => { S.lost++; });
+    { const d = g.getExtension('WEBGL_debug_renderer_info'); if (d) gpu = g.getParameter(d.UNMASKED_RENDERER_WEBGL); }
     s.updateRenderState({ baseLayer: new XRWebGLLayer(s, g) });
     const ref = await s.requestReferenceSpace('local');
     Object.assign(S, { session: s, raw: 0, drawn: 0, start: performance.now(), logged: false, err: '' });
